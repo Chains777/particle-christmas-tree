@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Merry Christmas · 极光夜湖粒子圣诞树</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎄</text></svg>" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/great-vibes/index.min.css" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+        "@mediapipe/tasks-vision": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs"
+      }
+    }
+  </script>
+</head>
+<body class="opening-prologue">
+  <!-- 全屏 3D 渲染画布容器 -->
+  <div id="canvas-container" aria-label="极光夜湖 3D 交互式粒子圣诞树画布"></div>
+
+  <!-- 极暗星空诗意序幕浮层（点击「开启惊喜」后化光消散并同步启动音乐与俯冲开场） -->
+  <section id="prologue-overlay" class="prologue-overlay" aria-label="圣诞开场序幕">
+    <div class="prologue-content">
+      <p class="prologue-line line-1">给最特别的你</p>
+      <p class="prologue-line line-2">准备了一场只属于我们的极光圣诞</p>
+      <button id="btn-start-surprise" class="prologue-btn" type="button">
+        <span class="prologue-btn-star" aria-hidden="true">✦</span>
+        <span>开启惊喜</span>
+      </button>
+      <p class="prologue-audio-tip">建议开启声音 · 感受极光夜湖完整氛围</p>
+    </div>
+  </section>
+
+  <!-- 左上角极简品牌标识 -->
+  <div id="brand-mark" class="brand-mark">
+    <svg viewBox="0 0 28 32" width="22" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M14 3 L14 6 M14 6 L9 14 L12 14 L7 21 L11 21 L5 27 L23 27 L17 21 L21 21 L16 14 L19 14 Z" />
+      <line x1="14" y1="27" x2="14" y2="30" />
+    </svg>
+    <span>MemoryTree</span>
+  </div>
+
+  <!-- 底部居中浮现花体字祝福标题（树顶点亮后缓缓浮现并持续明灭微光） -->
+  <header id="hero-title" class="hero-title" aria-live="polite">
+    <h1>Merry Christmas</h1>
+  </header>
+
+  <!-- 右上角单行胶囊工具栏 -->
+  <nav id="top-toolbar" class="top-toolbar" aria-label="场景交互控制栏">
+    <button id="btn-replay" class="tool-icon-btn" type="button" title="重播星光螺旋点亮开场动画 (R)">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="1 4 1 10 7 10" />
+        <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+      </svg>
+      <span class="btn-label">重播</span>
+    </button>
+
+    <button id="btn-camera" class="tool-icon-btn" type="button" title="开启 / 关闭 AI 手势识别">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v0" />
+        <path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v6" />
+        <path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8" />
+        <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+      </svg>
+      <span class="btn-label">手势</span>
+    </button>
+
+    <button id="btn-morph" class="tool-icon-btn" type="button" title="圣诞树 / 漫天星河切换 (Space)">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6l2.1 2.1M5.6 18.4l2.1-2.1m8.6-8.6l2.1-2.1" />
+      </svg>
+      <span class="btn-label">散开</span>
+    </button>
+
+    <button id="btn-pulse" class="tool-icon-btn" type="button" title="释放星光脉冲波纹">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+      </svg>
+      <span class="btn-label">脉冲</span>
+    </button>
+
+    <button id="btn-theme-menu" class="tool-icon-btn" type="button" title="切换极光节日配色 (T)" aria-expanded="false">
+      <span class="theme-dot-indicator" aria-hidden="true"></span>
+      <span class="btn-label">主题</span>
+    </button>
+
+    <button id="btn-fullscreen" class="tool-icon-btn" type="button" title="全屏切换 (F)">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 3 21 3 21 9" />
+        <polyline points="9 21 3 21 3 15" />
+        <line x1="21" y1="3" x2="14" y2="10" />
+        <line x1="3" y1="21" x2="10" y2="14" />
+      </svg>
+    </button>
+
+    <button id="btn-hide-ui" class="tool-icon-btn" type="button" title="隐藏界面纯净观演 (H)">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+        <circle cx="12" cy="12" r="3" />
+      </svg>
+    </button>
+  </nav>
+
+  <!-- 主题切换弹出浮层 -->
+  <div id="theme-popover" class="floating-popover hidden" role="dialog" aria-label="选择节日配色主题">
+    <div class="popover-header">
+      <span>节日极光配色</span>
+      <span id="theme-name" class="popover-accent">极光翡翠暖金</span>
+    </div>
+    <div id="theme-swatches" class="theme-swatches" role="group" aria-label="配色选项"></div>
+  </div>
+
+  <!-- 纯净模式下的微弱恢复按钮 -->
+  <button id="btn-restore-ui" class="restore-ui-btn" type="button" title="显示控制界面 (H)">
+    显示界面
+  </button>
+
+  <!-- 左下角紧凑圆角毛玻璃音乐卡片 -->
+  <div id="music-bar" class="music-bar" aria-label="音乐播放器">
+    <div class="music-badge" aria-hidden="true">♪</div>
+    <div class="music-meta">
+      <div id="music-title" class="music-title">圣诞结 - 陈奕迅</div>
+      <div class="music-sub-row">
+        <span id="music-hint" class="music-hint">准备音乐中...</span>
+      </div>
+      <div class="music-progress-track">
+        <div id="music-progress-fill" class="music-progress-fill"></div>
+      </div>
+    </div>
+    <button id="btn-music-toggle" class="music-toggle-btn" type="button" title="播放 / 暂停 (M)" aria-label="播放或暂停圣诞结">
+      <span class="music-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="music-play-icon" aria-hidden="true">▶</span>
+    </button>
+  </div>
+
+  <!-- 右下角紧凑操作提示与指南胶囊 -->
+  <div id="bottom-hint-bar" class="bottom-hint-bar">
+    <span class="hint-text">拖拽 · 缩放 · 点照片</span>
+    <button id="btn-guide" class="guide-pill-btn" type="button" aria-expanded="false">
+      操作指南
+    </button>
+  </div>
+
+  <!-- 手势与操作指南浮层 -->
+  <div id="guide-popover" class="floating-popover guide-popover hidden" role="dialog" aria-label="交互操作指南">
+    <div class="popover-header">
+      <span>手势与快捷控制</span>
+      <span id="camera-status" class="popover-sub">鼠标交互就绪</span>
+    </div>
+    <ul class="guide-list">
+      <li><span>✊ 握拳</span><span>聚拢成记忆圣诞树</span></li>
+      <li><span>🖐️ 张掌</span><span>星河与照片漫天散开</span></li>
+      <li><span>👋 平移手掌</span><span>平滑旋转 3D 视角</span></li>
+      <li><span>🤏 拇食指捏合</span><span>星光脉冲并换配色</span></li>
+      <li><span>🖼️ 点击照片</span><span>弹出拍立得大图记忆</span></li>
+      <li><span>⌨️ 键盘快捷</span><span>R 重播 · Space 聚散 · T 换色 · M 音乐</span></li>
+    </ul>
+  </div>
+
+  <!-- 右下角摄像头画中画反馈小窗 -->
+  <section id="pip-wrapper" class="pip-wrapper hidden" aria-label="手势识别画中画窗口">
+    <div class="pip-header">
+      <span id="gesture-badge" class="gesture-badge">正在启动摄像头...</span>
+      <button id="btn-pip-toggle" class="pip-collapse-btn" type="button" title="折叠/展开手势画面">−</button>
+    </div>
+    <div class="pip-stage">
+      <video id="webcam-video" playsinline muted autoplay></video>
+      <canvas id="hand-canvas" width="320" height="240"></canvas>
+    </div>
+  </section>
+
+  <!-- 点击 3D 拍立得卡片后的大图放大浮层 -->
+  <div id="photo-modal" class="photo-modal hidden" role="dialog" aria-modal="true" aria-label="照片回忆预览">
+    <div class="photo-modal-card">
+      <button id="btn-modal-close" class="modal-close-btn" type="button" aria-label="关闭照片预览">✕</button>
+      <img id="photo-modal-img" src="" alt="圣诞记忆拍立得预览" />
+      <div id="photo-modal-caption" class="photo-modal-caption"></div>
+    </div>
+  </div>
+
+  <!-- 轻提示胶囊 -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
