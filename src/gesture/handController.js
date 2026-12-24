@@ -25,7 +25,7 @@ function dist2D(a, b) {
  * 并在右下角画中画 Canvas 上镜像绘制实时画面与 21 点发光骨骼。
  */
 export class HandController {
-  constructor({ videoEl, canvasEl, onStatus, onGestureLabel, onMorphChange, onHandMove, onPinch }) {
+  constructor({ videoEl, canvasEl, onStatus, onGestureLabel, onMorphChange, onHandMove, onPinch, getPinchLabel }) {
     this.videoEl = videoEl;
     this.canvasEl = canvasEl;
     this.ctx = canvasEl.getContext('2d');
@@ -34,6 +34,14 @@ export class HandController {
     this.onMorphChange = onMorphChange || (() => {});
     this.onHandMove = onHandMove || (() => {});
     this.onPinch = onPinch || (() => {});
+    this.getPinchLabel = getPinchLabel || (() => '🤏 捏合 · 脉冲换色');
+
+    this.isMobile =
+      typeof navigator !== 'undefined' &&
+      (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+        (navigator.maxTouchPoints > 1 && Math.min(window.innerWidth, window.innerHeight) <= 1024));
+    this._lastInferMs = 0;
+    this._lastResults = null;
 
     this.handLandmarker = null;
     this.stream = null;
@@ -109,8 +117,8 @@ export class HandController {
       this.onStatus('正在请求摄像头权限...');
       this.stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          width: { ideal: 640 },
-          height: { ideal: 480 },
+          width: { ideal: this.isMobile ? 320 : 640 },
+          height: { ideal: this.isMobile ? 240 : 480 },
           facingMode: 'user',
         },
         audio: false,
@@ -186,13 +194,16 @@ export class HandController {
     if (this.videoEl.readyState < 2) return;
 
     const nowMs = performance.now();
+    const minInterval = this.isMobile ? 55 : 0;
     let results = null;
-    if (this.videoEl.currentTime !== this._lastVideoTime) {
+    if (this.videoEl.currentTime !== this._lastVideoTime && nowMs - this._lastInferMs >= minInterval) {
       this._lastVideoTime = this.videoEl.currentTime;
+      this._lastInferMs = nowMs;
       results = this.handLandmarker.detectForVideo(this.videoEl, nowMs);
+      this._lastResults = results;
     }
 
-    this._drawPipFrame(results);
+    this._drawPipFrame(results || this._lastResults);
     if (results) {
       this._processResults(results, nowMs);
     }
@@ -305,7 +316,7 @@ export class HandController {
       this.onMorphChange(1);
       this.onGestureLabel('🖐️ 张掌 · 漫天星河');
     } else if (detected === 'pinch') {
-      this.onGestureLabel('🤏 捏合 · 脉冲换色');
+      this.onGestureLabel(this.getPinchLabel());
     } else {
       this.onGestureLabel('👋 移动手掌 · 旋转视角');
     }

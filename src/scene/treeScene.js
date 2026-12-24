@@ -26,6 +26,12 @@ const TREE_BASE_Y = -4.25;
 const TREE_HEIGHT = 9.2;
 const TREE_TOP_Y = TREE_BASE_Y + TREE_HEIGHT; // +4.95
 
+// 移动端与 iPad 触屏设备检测：仅对移动端自动启用流畅画质档位，PC 保持满血渲染
+const IS_MOBILE_GPU =
+  typeof navigator !== 'undefined' &&
+  (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    (navigator.maxTouchPoints > 1 && Math.min(window.innerWidth, window.innerHeight) <= 1024));
+
 // 方案 4 五段式电影感开场时间轴（点击「开启惊喜」后约 6.25s）
 const INTRO_DIVE_START = 0.45;   // 苍穹双流星划破极光开始俯冲
 const INTRO_DIVE_END = 1.65;     // 俯冲结束，双流星精准触及湖面并完成镜头下摇
@@ -403,6 +409,17 @@ export class TreeScene {
     this.cardMeshes = [];
     this.memoryItems = [];
     this.hoveredCardIndex = -1;
+    this.focusedCardIndex = -1;
+
+    // 复用临时向量与四元数，避免逐帧 GC 抖动
+    this._tmpCamDir = new THREE.Vector3();
+    this._tmpCamUp = new THREE.Vector3();
+    this._tmpHeroWorldPos = new THREE.Vector3();
+    this._tmpHeroLocalPos = new THREE.Vector3();
+    this._tmpOrbitPos = new THREE.Vector3();
+    this._tmpCardWorldPos = new THREE.Vector3();
+    this._tmpOrbitWorldQuat = new THREE.Quaternion();
+    this._tmpFocusLocalQuat = new THREE.Quaternion();
 
     this.raycaster = new THREE.Raycaster();
     this.pointerNdc = new THREE.Vector2(-9, -9);
@@ -459,12 +476,12 @@ export class TreeScene {
     this.camera.lookAt(CAM_SKY_TARGET);
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !IS_MOBILE_GPU,
       alpha: true,
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_MOBILE_GPU ? 1.25 : 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.container.appendChild(this.renderer.domElement);
@@ -487,8 +504,9 @@ export class TreeScene {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
+    const bloomScale = IS_MOBILE_GPU ? 0.5 : 1.0;
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(width, height),
+      new THREE.Vector2(Math.max(1, Math.floor(width * bloomScale)), Math.max(1, Math.floor(height * bloomScale))),
       0.38,
       0.44,
       0.52
@@ -520,20 +538,21 @@ export class TreeScene {
   _buildNightEnvironment(initialTheme) {
     const auroraColors = initialTheme.auroraColors || ['#1de89c', '#38b6ff', '#8b5cf6'];
 
-    this.auroraObj = createAuroraCurtains(auroraColors);
+    this.auroraObj = createAuroraCurtains(auroraColors, { mobile: IS_MOBILE_GPU });
     this.scene.add(this.auroraObj.group);
 
     this.mountains = createMountainSilhouette(LAKE_Y);
     this.scene.add(this.mountains);
 
-    this.lakeObj = createNightLake(LAKE_Y, auroraColors);
+    this.lakeObj = createNightLake(LAKE_Y, auroraColors, { mobile: IS_MOBILE_GPU });
     this.scene.add(this.lakeObj.mesh);
   }
 
   _buildParticleTree() {
-    const foliageCount = 12500;
-    const ribbonCount = 2500;
-    const accentCount = 650;
+    const foliageCount = IS_MOBILE_GPU ? 6000 : 12500;
+    const ribbonCount = IS_MOBILE_GPU ? 1300 : 2500;
+    const accentCount = IS_MOBILE_GPU ? 380 : 650;
+    const sizeBoost = IS_MOBILE_GPU ? 1.18 : 1.0;
     const totalCount = foliageCount + ribbonCount + accentCount;
 
     const treePositions = new Float32Array(totalCount * 3);
@@ -581,7 +600,7 @@ export class TreeScene {
 
       setScatterAndMeta(idx);
       roles[idx] = 0;
-      sizes[idx] = 0.6 + Math.random() * 1.05;
+      sizes[idx] = (0.6 + Math.random() * 1.05) * sizeBoost;
       phases[idx] = Math.random() * Math.PI * 2;
       mixes[idx] = radialBias;
       heights[idx] = hNorm;
@@ -602,7 +621,7 @@ export class TreeScene {
 
       setScatterAndMeta(idx);
       roles[idx] = 1;
-      sizes[idx] = 0.85 + Math.random() * 1.0;
+      sizes[idx] = (0.85 + Math.random() * 1.0) * sizeBoost;
       phases[idx] = Math.random() * Math.PI * 2;
       mixes[idx] = Math.random();
       heights[idx] = hNorm;
@@ -623,7 +642,7 @@ export class TreeScene {
 
       setScatterAndMeta(idx);
       roles[idx] = 2;
-      sizes[idx] = 1.4 + Math.random() * 1.3;
+      sizes[idx] = (1.4 + Math.random() * 1.3) * sizeBoost;
       phases[idx] = Math.random() * Math.PI * 2;
       mixes[idx] = Math.random();
       heights[idx] = hNorm;
@@ -685,7 +704,7 @@ export class TreeScene {
     this.treeGroup.add(this.silverStarObj.group);
 
     // 方案 4 金银双流星对旋编织 + 动态彗尾溅射星火系统
-    this.twinMeteorObj = createTwinMeteorSystem(TREE_BASE_Y, TREE_HEIGHT);
+    this.twinMeteorObj = createTwinMeteorSystem(TREE_BASE_Y, TREE_HEIGHT, { mobile: IS_MOBILE_GPU });
     this.twinMeteorObj.uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
     this.treeGroup.add(this.twinMeteorObj.group);
   }
@@ -765,6 +784,7 @@ export class TreeScene {
         frontMat,
         backMat,
         borderMat: borderEdges.material,
+        baseQuat: cardHolder.quaternion.clone(),
         baseAngle: cardAngle,
         baseRadius: orbitRadius,
         baseY: cardWaveY,
@@ -772,6 +792,7 @@ export class TreeScene {
         scatterY: (i - 3.5) * 0.58 + 0.6,
         phase: i * 0.85,
         hoverScale: 1,
+        focusWeight: 0,
       });
 
       const giftAngle = cardAngle + Math.PI / 8;
@@ -797,7 +818,7 @@ export class TreeScene {
 
   _buildSnowAndStars() {
     // 1. 大空间 360° 持续漂浮六角冰晶雪花与微尘雪花
-    const snowCount = 1850;
+    const snowCount = IS_MOBILE_GPU ? 820 : 1850;
     const snowPos = new Float32Array(snowCount * 3);
     const snowSizes = new Float32Array(snowCount);
     const snowPhases = new Float32Array(snowCount);
@@ -842,7 +863,7 @@ export class TreeScene {
     this.scene.add(this.snowPoints);
 
     // 2. 宏大 360° 深空繁星穹顶（位于极光幕后方，拉远绝不露边）
-    const starCount = 1700;
+    const starCount = IS_MOBILE_GPU ? 900 : 1700;
     const starPos = new Float32Array(starCount * 3);
     const starCols = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
@@ -890,7 +911,8 @@ export class TreeScene {
       if (this.disposed) return;
       const width = this.container.clientWidth || window.innerWidth;
       const height = this.container.clientHeight || window.innerHeight;
-      const pr = Math.min(window.devicePixelRatio || 1, 2);
+      const pr = Math.min(window.devicePixelRatio || 1, IS_MOBILE_GPU ? 1.25 : 2);
+      const bloomScale = IS_MOBILE_GPU ? 0.5 : 1.0;
 
       this.camera.aspect = width / height;
       this.camera.updateProjectionMatrix();
@@ -898,7 +920,10 @@ export class TreeScene {
       this.renderer.setSize(width, height);
       this.renderer.setPixelRatio(pr);
       this.composer.setSize(width, height);
-      this.bloomPass.setSize(width, height);
+      this.bloomPass.setSize(
+        Math.max(1, Math.floor(width * bloomScale)),
+        Math.max(1, Math.floor(height * bloomScale))
+      );
 
       this.treeUniforms.uPixelRatio.value = pr;
       this.snowUniforms.uPixelRatio.value = pr;
@@ -942,6 +967,9 @@ export class TreeScene {
         if (item) {
           this.onCardSelect(idx, item);
         }
+      } else if (this.focusedCardIndex !== -1) {
+        // 点击星河空白处时，让悬浮在镜头前的照片轻柔飞回星河轨道
+        this.clearFocusedMemory();
       }
     };
 
@@ -982,6 +1010,7 @@ export class TreeScene {
     this.targetMorph = 0;
     this.currentMorph = 0;
     this.morphDir = 1;
+    this.focusedCardIndex = -1;
     this.pulseStrength = 0;
     this.pulseProgress = -0.3;
 
@@ -1022,7 +1051,43 @@ export class TreeScene {
     if (next !== this.targetMorph) {
       this.morphDir = next > this.targetMorph ? 1 : 0;
     }
+    if (next < 0.5 && this.focusedCardIndex !== -1) {
+      this.focusedCardIndex = -1;
+    }
     this.targetMorph = next;
+  }
+
+  /**
+   * 圣诞树散开态下由手指捏合触发：召唤一张拍立得照片飞到镜头正前方悬浮展示；
+   * 首次捏合自动选取距离镜头最近的照片，后续每次捏合依次轮换下一张回忆照片。
+   */
+  summonNextMemoryToCamera() {
+    if (!this.introSettled || this.cardEntries.length === 0) return null;
+
+    let nextIndex = 0;
+    if (this.focusedCardIndex === -1) {
+      let bestDist = Infinity;
+      this.orbitGroup.updateMatrixWorld(true);
+      for (let i = 0; i < this.cardEntries.length; i++) {
+        const c = this.cardEntries[i];
+        if (!c.group.visible) continue;
+        c.group.getWorldPosition(this._tmpCardWorldPos);
+        const d = this._tmpCardWorldPos.distanceTo(this.camera.position);
+        if (d < bestDist) {
+          bestDist = d;
+          nextIndex = i;
+        }
+      }
+    } else {
+      nextIndex = (this.focusedCardIndex + 1) % this.cardEntries.length;
+    }
+
+    this.focusedCardIndex = nextIndex;
+    return { index: nextIndex, item: this.memoryItems[nextIndex] };
+  }
+
+  clearFocusedMemory() {
+    this.focusedCardIndex = -1;
   }
 
   toggleMorph() {
@@ -1387,10 +1452,52 @@ export class TreeScene {
       this.treeGroup.rotation.x *= Math.exp(-delta * 3.0);
     }
 
+    // 先更新轨道控制与相机矩阵，确保飞到镜头前的照片与当前帧镜头位置 100% 同步无抖动
+    if (this.controls.enabled) {
+      this.controls.update();
+    }
+    // 双重保护：确保任何缩放或拖拽下相机都不穿入湖面以下
+    if (this.camera.position.y < LAKE_Y + 1.35) {
+      this.camera.position.y = LAKE_Y + 1.35;
+    }
+    this.camera.updateMatrixWorld();
+
     // 9. Phase 4：登顶后 8 张拍立得照片与 8 个金线礼盒顺时针依次弹性绽放
     const orbitRot = elapsed * 0.085;
     this.orbitGroup.rotation.y = orbitRot;
+    this.treeGroup.updateMatrixWorld(true);
 
+    // 计算「飞到镜头正前方」在 orbitGroup 局部坐标系中的目标位置与正面朝向
+    let hasAnyFocus = this.focusedCardIndex !== -1;
+    if (!hasAnyFocus) {
+      for (let i = 0; i < this.cardEntries.length; i++) {
+        if (this.cardEntries[i].focusWeight > 0.002) {
+          hasAnyFocus = true;
+          break;
+        }
+      }
+    }
+    if (hasAnyFocus) {
+      const aspect = this.camera.aspect || 1;
+      const heroDist = aspect < 1.0
+        ? 5.4 * Math.min(1.45, Math.max(1.0, 0.78 / Math.max(aspect, 0.42)))
+        : 5.4;
+      this.camera.getWorldDirection(this._tmpCamDir);
+      this._tmpCamUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
+      this._tmpHeroWorldPos
+        .copy(this.camera.position)
+        .addScaledVector(this._tmpCamDir, heroDist)
+        .addScaledVector(this._tmpCamUp, -0.06 + Math.sin(elapsed * 2.1) * 0.045);
+      this._tmpHeroWorldPos.y = Math.max(this._tmpHeroWorldPos.y, LAKE_Y + 1.55);
+
+      this._tmpHeroLocalPos.copy(this._tmpHeroWorldPos);
+      this.orbitGroup.worldToLocal(this._tmpHeroLocalPos);
+
+      this.orbitGroup.getWorldQuaternion(this._tmpOrbitWorldQuat);
+      this._tmpFocusLocalQuat.copy(this._tmpOrbitWorldQuat).invert().multiply(this.camera.quaternion);
+    }
+
+    const focusEaseRate = 1.0 - Math.exp(-delta * 6.5);
     for (let i = 0; i < this.cardEntries.length; i++) {
       const c = this.cardEntries[i];
       const revealRaw = (this.introElapsed - (ORBIT_REVEAL_START + i * 0.11)) / 0.52;
@@ -1410,11 +1517,29 @@ export class TreeScene {
       const y = THREE.MathUtils.lerp(c.baseY + (1.0 - revealEase) * 0.55, c.scatterY, cardMorph)
         + Math.sin(elapsed * 1.3 + c.phase) * 0.15;
 
-      c.group.position.set(Math.cos(c.baseAngle) * r, y, Math.sin(c.baseAngle) * r);
+      this._tmpOrbitPos.set(Math.cos(c.baseAngle) * r, y, Math.sin(c.baseAngle) * r);
+
+      const targetFocus = this.focusedCardIndex === i ? 1.0 : 0.0;
+      c.focusWeight += (targetFocus - c.focusWeight) * focusEaseRate;
+      if (c.focusWeight < 0.001 && targetFocus === 0) c.focusWeight = 0;
+
       const targetHover = this.hoveredCardIndex === i ? 1.16 : 1.0;
       c.hoverScale += (targetHover - c.hoverScale) * Math.min(1, delta * 10);
-      c.group.scale.setScalar(Math.max(0.001, revealScale * c.hoverScale));
-      c.borderMat.opacity = 0.45 * revealEase;
+
+      if (c.focusWeight > 0.001) {
+        const fw = c.focusWeight;
+        c.group.position.lerpVectors(this._tmpOrbitPos, this._tmpHeroLocalPos, fw);
+        c.group.quaternion.slerpQuaternions(c.baseQuat, this._tmpFocusLocalQuat, fw);
+        const baseScale = revealScale * c.hoverScale;
+        const focusScale = THREE.MathUtils.lerp(baseScale, 1.58, fw);
+        c.group.scale.setScalar(Math.max(0.001, focusScale));
+        c.borderMat.opacity = THREE.MathUtils.lerp(0.45 * revealEase, 0.94, fw);
+      } else {
+        c.group.position.copy(this._tmpOrbitPos);
+        c.group.quaternion.copy(c.baseQuat);
+        c.group.scale.setScalar(Math.max(0.001, revealScale * c.hoverScale));
+        c.borderMat.opacity = 0.45 * revealEase;
+      }
     }
 
     for (let i = 0; i < this.giftEntries.length; i++) {
@@ -1442,14 +1567,6 @@ export class TreeScene {
     }
 
     this.bgStars.rotation.y = elapsed * 0.008;
-
-    if (this.controls.enabled) {
-      this.controls.update();
-    }
-    // 双重保护：确保任何缩放或拖拽下相机都不穿入湖面以下
-    if (this.camera.position.y < LAKE_Y + 1.35) {
-      this.camera.position.y = LAKE_Y + 1.35;
-    }
     this.composer.render();
   }
 

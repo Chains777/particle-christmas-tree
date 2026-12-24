@@ -147,9 +147,17 @@ const handController = new HandController({
     treeScene.applyGestureRotation(vx, vy);
   },
   onPinch: () => {
-    treeScene.triggerPulse();
-    applyTheme(currentThemeIndex + 1, true);
+    if (treeScene.targetMorph >= 0.5) {
+      const summoned = treeScene.summonNextMemoryToCamera();
+      if (summoned && summoned.item) {
+        showToast(`✨ ${summoned.item.caption || '圣诞回忆'}`);
+      }
+    } else {
+      treeScene.triggerPulse();
+      applyTheme(currentThemeIndex + 1, true);
+    }
   },
+  getPinchLabel: () => (treeScene.targetMorph >= 0.5 ? '🤏 捏合 · 召唤照片到镜头前' : '🤏 捏合 · 脉冲换色'),
 });
 
 applyTheme(0, false);
@@ -250,7 +258,7 @@ btnCamera.addEventListener('click', async () => {
     treeScene.setGestureTracking(true);
     btnCamera.classList.add('active');
     btnCamera.querySelector('.btn-label').textContent = '关闭手势';
-    showToast('AI 手势已开启：握拳聚拢 · 张掌爆散 · 捏合脉冲换色');
+    showToast('AI 手势已开启：握拳聚拢 · 张掌散开 · 散开捏合看照片');
   } else {
     treeScene.setGestureTracking(false);
     btnCamera.classList.remove('active');
@@ -311,6 +319,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     closePhotoModal();
     closePopovers();
+    treeScene.clearFocusedMemory();
   } else if (e.key === 'r' || e.key === 'R') {
     closePopovers();
     treeScene.replayIntro();

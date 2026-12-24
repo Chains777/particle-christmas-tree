@@ -60,11 +60,13 @@ export function sampleDivePoint(t, treeBaseY, treeHeight, strand = 0) {
 /**
  * 1. 创建 360° 无缝全景极光幕帘（多层环形苍穹，拉远或任意角度旋转均无边界）
  */
-export function createAuroraCurtains(auroraColors) {
+export function createAuroraCurtains(auroraColors, options = {}) {
+  const isMobile = Boolean(options.mobile);
   const group = new THREE.Group();
   const uniforms = {
     uTime: { value: 0 },
     uIntensity: { value: 1.0 },
+    uAlphaBoost: { value: isMobile ? 1.15 : 1.0 },
     uColorA: { value: new THREE.Color(auroraColors[0]) },
     uColorB: { value: new THREE.Color(auroraColors[1]) },
     uColorC: { value: new THREE.Color(auroraColors[2]) },
@@ -81,6 +83,7 @@ export function createAuroraCurtains(auroraColors) {
   const fragmentShader = /* glsl */ `
     uniform float uTime;
     uniform float uIntensity;
+    uniform float uAlphaBoost;
     uniform vec3 uColorA;
     uniform vec3 uColorB;
     uniform vec3 uColorC;
@@ -112,19 +115,26 @@ export function createAuroraCurtains(auroraColors) {
       vec3 col = mix(uColorA, uColorB, smoothstep(0.0, 0.34, dy));
       col = mix(col, uColorC, smoothstep(0.24, 0.68, dy) * 0.72);
 
-      float alpha = curtain * vertMask * sectionMask * 0.42 * uIntensity;
+      float alpha = curtain * vertMask * sectionMask * 0.42 * uIntensity * uAlphaBoost;
       gl_FragColor = vec4(col, alpha);
     }
   `;
 
-  const layerConfigs = [
-    { rTop: 84, rBottom: 88, height: 42, y: 18.0, offset: 0.0 },
-    { rTop: 96, rBottom: 100, height: 46, y: 20.0, offset: 2.1 },
-    { rTop: 110, rBottom: 114, height: 50, y: 22.0, offset: 4.2 },
-  ];
+  const layerConfigs = isMobile
+    ? [
+        { rTop: 86, rBottom: 90, height: 44, y: 18.5, offset: 0.0 },
+        { rTop: 106, rBottom: 110, height: 48, y: 21.0, offset: 3.1 },
+      ]
+    : [
+        { rTop: 84, rBottom: 88, height: 42, y: 18.0, offset: 0.0 },
+        { rTop: 96, rBottom: 100, height: 46, y: 20.0, offset: 2.1 },
+        { rTop: 110, rBottom: 114, height: 50, y: 22.0, offset: 4.2 },
+      ];
 
+  const radialSegs = isMobile ? 64 : 96;
+  const heightSegs = isMobile ? 6 : 10;
   for (const cfg of layerConfigs) {
-    const geo = new THREE.CylinderGeometry(cfg.rTop, cfg.rBottom, cfg.height, 96, 10, true);
+    const geo = new THREE.CylinderGeometry(cfg.rTop, cfg.rBottom, cfg.height, radialSegs, heightSegs, true);
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         ...uniforms,
@@ -208,7 +218,8 @@ export function createMountainSilhouette(lakeY) {
 /**
  * 3. 创建 360° 物理法线真实夜湖水面 + 自然波纹反射高光
  */
-export function createNightLake(lakeY, auroraColors) {
+export function createNightLake(lakeY, auroraColors, options = {}) {
+  const isMobile = Boolean(options.mobile);
   const uniforms = {
     uTime: { value: 0 },
     uAuroraIntensity: { value: 1.0 },
@@ -366,7 +377,7 @@ export function createNightLake(lakeY, auroraColors) {
     }
   `;
 
-  const geo = new THREE.CircleGeometry(120, 96);
+  const geo = new THREE.CircleGeometry(120, isMobile ? 64 : 96);
   geo.rotateX(-Math.PI / 2);
 
   const mat = new THREE.ShaderMaterial({
@@ -515,7 +526,8 @@ function createMeteorGlowTexture(innerRgba, midRgba) {
  * 5. 创建方案 4「金银双流星对旋编织」动态彗尾与溅射星火系统
  *    包含：金/银双流星发光星核 + 2,600 颗随流星移动衰减的流体彗尾与飞溅星火粒子
  */
-export function createTwinMeteorSystem(treeBaseY, treeHeight) {
+export function createTwinMeteorSystem(treeBaseY, treeHeight, options = {}) {
+  const isMobile = Boolean(options.mobile);
   const group = new THREE.Group();
 
   // 1. 金、银双流星头
@@ -543,7 +555,7 @@ export function createTwinMeteorSystem(treeBaseY, treeHeight) {
   group.add(goldHead.group, silverHead.group);
 
   // 2. 动态窗口双色彗尾 + 溅射火花粒子
-  const perStrand = 1300;
+  const perStrand = isMobile ? 650 : 1300;
   const total = perStrand * 2;
   const positions = new Float32Array(total * 3);
   const sparkDirs = new Float32Array(total * 3);
@@ -672,8 +684,8 @@ export function createTwinMeteorSystem(treeBaseY, treeHeight) {
   const trailPoints = new THREE.Points(geo, mat);
   group.add(trailPoints);
 
-  // 3. 苍穹俯冲阶段专属长彗尾与微火花粒子（每条 600 颗，无缝衔接双螺旋起点）
-  const divePerStrand = 600;
+  // 3. 苍穹俯冲阶段专属长彗尾与微火花粒子（无缝衔接双螺旋起点）
+  const divePerStrand = isMobile ? 320 : 600;
   const diveTotal = divePerStrand * 2;
   const divePos = new Float32Array(diveTotal * 3);
   const diveDirs = new Float32Array(diveTotal * 3);
