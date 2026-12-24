@@ -410,6 +410,7 @@ export class TreeScene {
     this.memoryItems = [];
     this.hoveredCardIndex = -1;
     this.focusedCardIndex = -1;
+    this._lastSummonedIndex = -1;
 
     // 复用临时向量与四元数，避免逐帧 GC 抖动
     this._tmpCamDir = new THREE.Vector3();
@@ -1058,31 +1059,33 @@ export class TreeScene {
   }
 
   /**
-   * 圣诞树散开态下由手指捏合触发：召唤一张拍立得照片飞到镜头正前方悬浮展示；
-   * 首次捏合自动选取距离镜头最近的照片，后续每次捏合依次轮换下一张回忆照片。
+   * 圣诞树散开态下由手指捏合触发：召唤距离镜头最近的拍立得照片飞到镜头正前方悬浮；
+   * 若未旋转视角且刚松开同一张照片后再次捏合，则自动顺延至下一张，方便连续翻阅。
    */
   summonNextMemoryToCamera() {
     if (!this.introSettled || this.cardEntries.length === 0) return null;
 
-    let nextIndex = 0;
-    if (this.focusedCardIndex === -1) {
-      let bestDist = Infinity;
-      this.orbitGroup.updateMatrixWorld(true);
-      for (let i = 0; i < this.cardEntries.length; i++) {
-        const c = this.cardEntries[i];
-        if (!c.group.visible) continue;
-        c.group.getWorldPosition(this._tmpCardWorldPos);
-        const d = this._tmpCardWorldPos.distanceTo(this.camera.position);
-        if (d < bestDist) {
-          bestDist = d;
-          nextIndex = i;
-        }
+    let bestIndex = 0;
+    let bestDist = Infinity;
+    this.orbitGroup.updateMatrixWorld(true);
+    for (let i = 0; i < this.cardEntries.length; i++) {
+      const c = this.cardEntries[i];
+      if (!c.group.visible) continue;
+      c.group.getWorldPosition(this._tmpCardWorldPos);
+      const d = this._tmpCardWorldPos.distanceTo(this.camera.position);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIndex = i;
       }
-    } else {
-      nextIndex = (this.focusedCardIndex + 1) % this.cardEntries.length;
     }
 
+    const nextIndex =
+      bestIndex === this._lastSummonedIndex
+        ? (bestIndex + 1) % this.cardEntries.length
+        : bestIndex;
+
     this.focusedCardIndex = nextIndex;
+    this._lastSummonedIndex = nextIndex;
     return { index: nextIndex, item: this.memoryItems[nextIndex] };
   }
 

@@ -25,7 +25,17 @@ function dist2D(a, b) {
  * 并在右下角画中画 Canvas 上镜像绘制实时画面与 21 点发光骨骼。
  */
 export class HandController {
-  constructor({ videoEl, canvasEl, onStatus, onGestureLabel, onMorphChange, onHandMove, onPinch, getPinchLabel }) {
+  constructor({
+    videoEl,
+    canvasEl,
+    onStatus,
+    onGestureLabel,
+    onMorphChange,
+    onHandMove,
+    onPinchStart,
+    onPinchEnd,
+    getPinchLabel,
+  }) {
     this.videoEl = videoEl;
     this.canvasEl = canvasEl;
     this.ctx = canvasEl.getContext('2d');
@@ -33,8 +43,9 @@ export class HandController {
     this.onGestureLabel = onGestureLabel || (() => {});
     this.onMorphChange = onMorphChange || (() => {});
     this.onHandMove = onHandMove || (() => {});
-    this.onPinch = onPinch || (() => {});
-    this.getPinchLabel = getPinchLabel || (() => '🤏 捏合 · 脉冲换色');
+    this.onPinchStart = onPinchStart || (() => {});
+    this.onPinchEnd = onPinchEnd || (() => {});
+    this.getPinchLabel = getPinchLabel || (() => '🤏 捏住 · 照片飞向镜头');
 
     this.isMobile =
       typeof navigator !== 'undefined' &&
@@ -56,7 +67,8 @@ export class HandController {
     this.lastGesture = null;
     this.gestureFrames = 0;
     this.wasPinching = false;
-    this.lastPinchTime = 0;
+    this._pinchEnterFrames = 0;
+    this._pinchExitFrames = 0;
   }
 
   setAccentColor(color) {
@@ -136,6 +148,8 @@ export class HandController {
       this.lastGesture = null;
       this.gestureFrames = 0;
       this.wasPinching = false;
+      this._pinchEnterFrames = 0;
+      this._pinchExitFrames = 0;
 
       this.onStatus('AI 手势识别运行中');
       this.onGestureLabel('请将手掌置于镜头前');
@@ -182,6 +196,12 @@ export class HandController {
       this.ctx.clearRect(0, 0, this.canvasEl.width, this.canvasEl.height);
     }
 
+    if (this.wasPinching) {
+      this.wasPinching = false;
+      this.onPinchEnd();
+    }
+    this._pinchEnterFrames = 0;
+    this._pinchExitFrames = 0;
     this.smoothPalmX = null;
     this.smoothPalmY = null;
     this.onGestureLabel('手势已关闭');
@@ -266,7 +286,12 @@ export class HandController {
     if (!lm) {
       this.smoothPalmX = null;
       this.smoothPalmY = null;
-      this.wasPinching = false;
+      if (this.wasPinching) {
+        this.wasPinching = false;
+        this.onPinchEnd();
+      }
+      this._pinchEnterFrames = 0;
+      this._pinchExitFrames = 0;
       this.gestureFrames = 0;
       this.onGestureLabel('未检测到手部');
       return;
@@ -276,17 +301,32 @@ export class HandController {
     const midMcp = lm[9];
     const palmScale = Math.max(dist2D(wrist, midMcp), 0.04);
 
-    // 1. 捏合识别：拇指尖(4)与食指尖(8)距离，排除全手握拳误判
+    // 1. 捏合状态机（双阈值迟滞 + 2 帧防抖）：捏住触发 onPinchStart，松开触发 onPinchEnd
     const pinchRatio = dist2D(lm[4], lm[8]) / palmScale;
     const otherTipsAvg =
       (dist2D(wrist, lm[12]) + dist2D(wrist, lm[16]) + dist2D(wrist, lm[20])) / (3 * palmScale);
-    const isPinching = pinchRatio < 0.36 && otherTipsAvg > 1.1;
 
-    if (isPinching && !this.wasPinching && nowMs - this.lastPinchTime > 1100) {
-      this.lastPinchTime = nowMs;
-      this.onPinch();
+    if (!this.wasPinching) {
+      const enterRaw = pinchRatio < 0.36 && otherTipsAvg > 1.05;
+      this._pinchEnterFrames = enterRaw ? this._pinchEnterFrames + 1 : 0;
+      this._pinchExitFrames = 0;
+      if (this._pinchEnterFrames >= 2) {
+        this.wasPinching = true;
+        this._pinchEnterFrames = 0;
+        this.onPinchStart();
+      }
+    } else {
+      // 松开判定放宽到 > 0.48，避免捏住时轻微手抖导致照片来回闪跳；握拳时亦视为松开捏合
+      const exitRaw = pinchRatio > 0.48 || otherTipsAvg < 0.92;
+      this._pinchExitFrames = exitRaw ? this._pinchExitFrames + 1 : 0;
+      this._pinchEnterFrames = 0;
+      if (this._pinchExitFrames >= 2) {
+        this.wasPinching = false;
+        this._pinchExitFrames = 0;
+        this.onPinchEnd();
+      }
     }
-    this.wasPinching = isPinching;
+    const isPinching = this.wasPinching;
 
     // 2. 四指伸展平均归一化距离，判定握拳 / 张掌
     const fourTipsAvg =
